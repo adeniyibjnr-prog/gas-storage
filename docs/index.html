@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What is a hole in the ground worth?</title>
+<meta name="description" content="Valuing a natural gas storage cavern by dynamic programming, then running the plan through twenty-four real gas years.">
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--card:#fff;--ink:#191919;--soft:#666;--grid:#e7e7e7;--axis:#c2c2c2;
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--good:#006c10}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--good:#53c556}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:17px/1.55 system-ui,sans-serif}
+main{max-width:940px;margin:auto;padding:40px 16px 64px}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.1;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:25px;line-height:1.2;margin:56px 0 8px;letter-spacing:-.01em}
+h3{font-size:15px;margin:0 0 4px;font-weight:600}
+p{max-width:66ch;margin:0 0 14px}a{color:var(--s1)}
+.soft{color:var(--soft)}.small{font-size:14px}
+.card{background:var(--card);border:1px solid var(--grid);border-radius:12px;padding:20px;margin:20px 0}
+.dials{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px 22px;margin-bottom:18px}
+.dials label{font-size:14px;display:block}
+.dials input{width:100%;accent-color:var(--s1)}
+.dials b{font-variant-numeric:tabular-nums}
+.money{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px;margin:4px 0 6px}
+.money div{border:1px solid var(--grid);border-radius:10px;padding:10px 12px}
+.money div[data-on=true]{border-color:var(--s1);background:color-mix(in srgb,var(--s1) 8%,transparent)}
+.money b{font-size:27px;font-weight:650;letter-spacing:-.02em;display:block;line-height:1.15;font-variant-numeric:tabular-nums}
+.money span{font-size:13px;color:var(--soft);display:block}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.pills button{font:inherit;font-size:15px;padding:7px 13px;border-radius:999px;border:1px solid var(--axis);background:transparent;color:var(--ink);cursor:pointer}
+.pills button[aria-pressed=true]{border-color:var(--s1);background:color-mix(in srgb,var(--s1) 14%,transparent);font-weight:600}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--soft);font-size:13px}
+.plot{position:relative;margin:6px 0 0}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:8px;padding:5px 9px;font-size:14px;white-space:nowrap;display:none}
+.key{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin:8px 0 0}
+.key span{display:inline-flex;gap:6px;align-items:center}.key i{width:14px;height:3px;border-radius:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media(max-width:700px){.two{grid-template-columns:1fr}}
+details{border-bottom:1px solid var(--grid);padding:12px 0}summary{cursor:pointer;font-weight:600}details p{margin:8px 0 0}
+.note{border-left:3px solid var(--s2);padding:2px 0 2px 12px;margin:16px 0;max-width:66ch}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+</style>
+</head>
+<body><main>
+<h1>What is a hole in the ground worth?</h1>
+<p>A salt cavern holds natural gas. You lease it for a year, fill it through the cheap summer, empty it through the expensive winter, and hand it back empty. Working out the best way to do that is a textbook problem with a clean answer.</p>
+<p><strong>Then you run the answer through twenty-four real winters.</strong></p>
+
+<section class="card" aria-label="The cavern">
+  <div class="dials">
+    <label>Months to fill it: <b id="fillLabel"></b><input type="range" id="fill" min="3" max="12" step="1"></label>
+    <label>Months to empty it: <b id="drawLabel"></b><input type="range" id="draw" min="1" max="6" step="1"></label>
+    <label>Cost each way: <b id="costLabel"></b> per MMBtu<input type="range" id="cost" min="0" max="0.2" step="0.01"></label>
+  </div>
+  <div class="money" id="money"></div>
+  <p class="soft small" style="margin:0">Dollars earned per MMBtu of working capacity, averaged over 24 gas years. Click a strategy to chart it.</p>
+  <div class="note" id="verdict"></div>
+</section>
+
+<h2>Year by year</h2>
+<p>The average hides everything that matters. Each bar is one gas year, April to March. The pale bar behind is what perfect foresight would have made — the ceiling nobody reaches.</p>
+<section class="card">
+  <div class="plot" id="years"></div>
+  <div class="key"><span><i style="background:var(--s1)"></i>chosen strategy</span><span><i style="background:var(--axis)"></i>perfect foresight</span><span class="soft">click a year</span></div>
+  <div class="two" style="margin-top:22px">
+    <div><h3 id="yearTitle"></h3><p class="soft small" style="margin:0">Henry Hub price, monthly average</p><div class="plot" id="price"></div></div>
+    <div><h3>How full the cavern was</h3><p class="soft small" style="margin:0">Share of working capacity</p><div class="plot" id="fillPlot"></div>
+      <div class="key"><span><i style="background:var(--s1)"></i>chosen</span><span><i style="background:var(--axis)"></i>perfect foresight</span></div></div>
+  </div>
+</section>
+
+<h2>Can you prove it made money?</h2>
+<p>Twenty-four years sounds like a lot until you see the spread. Resampling whole gas years gives the range the true average could plausibly sit in.</p>
+<section class="card"><div class="plot" id="interval"></div>
+  <p class="soft small" style="margin:10px 0 0">95% interval for the average gain over leaving the cavern shut, from 5,000 resamples of whole years.</p>
+</section>
+
+<h2>How?</h2>
+<details><summary>How is the plan worked out?</summary><p>Dynamic programming. Start at the end of the gas year and work backwards: for every month, every fill level and every price, take whichever decision gives the most money now plus the most expected money later. The price is modelled as seasonal with mean reversion — cold months cost more, and a price far from normal tends to come back — fitted only to prices that had already happened when each year began.</p></details>
+<details><summary>Why is perfect foresight so far ahead?</summary><p>Because it is the same calculation with the year's prices already known. The gap between it and the model plan is the part of the value that needs a crystal ball rather than a better model. For a cavern that can be emptied quickly, most of the theoretical value lives in that gap.</p></details>
+<details><summary>Why does the seasonal rule blow up?</summary><p>It fills regardless of price. In the summer of 2008 gas cost over $12 and by the following spring it was under $4, so it bought high and sold low all year. A rule with no prices in it has no way to refuse.</p></details>
+<details><summary>What would make this trustworthy?</summary><p>More years, and forward prices. Real storage is valued against the forward curve, where much of the spread can be locked in on day one instead of hoped for. This uses spot prices only, so everything here is the part you cannot lock in.</p></details>
+<p style="margin-top:28px"><a href="https://github.com/adeniyibjnr-prog/gas-storage">Code, tests and data on GitHub</a></p>
+</main>
+<script src="data.js"></script>
+<script>
+const S=window.STUDY,$=i=>document.getElementById(i);
+const YEARS=Object.keys(S.years),L=S.defaults.levels,STEP=1/(L-1),BACK=S.defaults.handback;
+const NOTHING=S.strategies[0],SEASONAL=S.strategies[1],MODEL=S.strategies[2],PERFECT=S.strategies[3];
+let chosen=MODEL,openYear=YEARS[YEARS.length-1],results={};
+const money=v=>(v<0?'\u2212$':'$')+Math.abs(v).toFixed(2);
+function limits(l,inj,wd){return [Math.max(0,l-Math.round(wd/STEP+1e-9)),Math.min(L-1,l+Math.round(inj/STEP+1e-9))]}
+function cash(l,n,price,cost){const v=(n-l)*STEP;return -v*price-Math.abs(v)*cost}
+
+function perfectPlan(prices,inj,wd,cost){
+  const V=[],C=[];for(let m=0;m<=12;m++){V.push(new Float64Array(L));if(m<12)C.push(new Int8Array(L))}
+  for(let l=0;l<L;l++)V[12][l]=l*STEP*prices[11]*BACK;
+  for(let m=11;m>=0;m--)for(let l=0;l<L;l++){
+    const [lo,hi]=limits(l,inj,wd);let best=-1e18,pick=l;
+    for(let n=lo;n<=hi;n++){const t=cash(l,n,prices[m],cost)+V[m+1][n];if(t>best){best=t;pick=n}}
+    V[m][l]=best;C[m][l]=pick}
+  return C;
+}
+function seasonalPlan(inj,wd){
+  const C=[];for(let m=0;m<12;m++){const row=new Int8Array(L);
+    for(let l=0;l<L;l++){const [lo,hi]=limits(l,inj,wd);row[l]=m<7?hi:lo}C.push(row)}
+  return C;
+}
+function modelPlan(year,inj,wd,cost){
+  const y=S.years[year],T=y.transition,P=y.gridPrices,N=T.length;
+  let next=[];for(let l=0;l<L;l++){const r=new Float64Array(N);
+    for(let s=0;s<N;s++)r[s]=l*STEP*P[11][s]*BACK;next.push(r)}
+  const plan=[];
+  for(let m=11;m>=0;m--){
+    const future=[];                       // expected value of next month, per level and state
+    for(let l=0;l<L;l++){const r=new Float64Array(N);
+      for(let s=0;s<N;s++){let t=0;const row=T[s];for(let k=0;k<N;k++)t+=row[k]*next[l][k];r[s]=t}
+      future.push(r)}
+    const here=[],choice=[];
+    for(let l=0;l<L;l++){const v=new Float64Array(N),c=new Int8Array(N),[lo,hi]=limits(l,inj,wd);
+      for(let s=0;s<N;s++){let best=-1e18,pick=l;
+        for(let n=lo;n<=hi;n++){const t=cash(l,n,P[m][s],cost)+future[n][s];if(t>best){best=t;pick=n}}
+        v[s]=best;c[s]=pick}
+      here.push(v);choice.push(c)}
+    plan[m]=choice;next=here}
+  return plan;
+}
+function follow(prices,pick){let l=0,total=0;const path=[0];
+  for(let m=0;m<12;m++){const n=pick(m,l);total+=cash(l,n,prices[m],$('cost').valueAsNumber);l=n;path.push(l)}
+  return {total:total+l*STEP*prices[11]*BACK,path}}
+
+function compute(){
+  const inj=1/$('fill').valueAsNumber,wd=1/$('draw').valueAsNumber,cost=$('cost').valueAsNumber;
+  results={};
+  for(const year of YEARS){
+    const prices=S.years[year].prices,states=S.years[year].states;
+    const pf=perfectPlan(prices,inj,wd,cost),se=seasonalPlan(inj,wd),mo=modelPlan(year,inj,wd,cost);
+    results[year]={
+      [NOTHING]:{total:0,path:new Array(13).fill(0)},
+      [SEASONAL]:follow(prices,(m,l)=>se[m][l]),
+      [MODEL]:follow(prices,(m,l)=>mo[m][l][states[m]]),
+      [PERFECT]:follow(prices,(m,l)=>pf[m][l]),
+    };
+  }
+}
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const series=name=>YEARS.map(y=>results[y][name].total);
+function interval(name,draws=4000){
+  const gaps=series(name);let seed=12345;
+  const rand=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);
+    t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+  const out=new Float64Array(draws);
+  for(let d=0;d<draws;d++){let t=0;for(let i=0;i<gaps.length;i++)t+=gaps[Math.floor(rand()*gaps.length)];out[d]=t/gaps.length}
+  out.sort();return [out[Math.floor(draws*0.025)],out[Math.floor(draws*0.975)]];
+}
+function ticks(a,b,c){const raw=(b-a)/c,p=10**Math.floor(Math.log10(raw)),s=[1,2,5,10].map(k=>k*p).find(k=>k>=raw),o=[];for(let v=Math.ceil(a/s)*s;v<=b+1e-9;v+=s)o.push(Math.abs(v)<1e-9?0:v);return o}
+function showTip(tip,x,W,text){tip.textContent=text;tip.style.display='block';tip.style.left=Math.max(0,Math.min(x-tip.offsetWidth/2,W-tip.offsetWidth))+'px'}
+
+function drawMoney(){
+  $('money').innerHTML=S.strategies.map(name=>
+    `<div data-name="${name}" data-on="${name===chosen}"><b>${money(mean(series(name)))}</b><span>${name}</span></div>`).join('');
+  $('money').onclick=e=>{const d=e.target.closest('[data-name]');if(!d)return;chosen=d.dataset.name;draw()};
+}
+function drawYears(){
+  const el=$('years'),W=Math.max(280,el.clientWidth),H=250,Lp=48,R=8,T=14,B=30;
+  const mine=series(chosen),best=series(PERFECT);
+  const top=Math.max(...best,0.5)*1.05,bot=Math.min(...mine,...best,0)*1.05;
+  const y=v=>T+(top-v)/(top-bot)*(H-T-B),bw=(W-Lp-R)/YEARS.length;
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Money made in each gas year">`;
+  for(const v of ticks(bot,top,4))s+=`<line x1="${Lp}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${v?'grid':'axis'})"/><text x="${Lp-7}" y="${y(v)+4}" text-anchor="end">${v<0?'\u2212':''}$${Math.abs(v).toFixed(1)}</text>`;
+  YEARS.forEach((year,i)=>{
+    const X=Lp+i*bw,w=bw*.78,open=year===openYear;
+    // the ceiling first, as a wide pale bar, then the chosen strategy inside it
+    for(const bar of [{value:best[i],colour:'var(--axis)',fade:.35,inset:0},
+                      {value:mine[i],colour:mine[i]<0?'var(--s2)':'var(--s1)',fade:1,inset:w*.22}]){
+      const h=Math.abs(y(bar.value)-y(0));if(h<.6)continue;
+      s+=`<rect x="${X+bar.inset+w*.11}" y="${Math.min(y(bar.value),y(0))}" width="${w-2*bar.inset}" height="${h}" rx="2" fill="${bar.colour}" opacity="${bar.fade}"/>`;
+    }
+    if(open)s+=`<rect x="${X}" y="${T}" width="${bw}" height="${H-T-B}" fill="none" stroke="var(--ink)" stroke-dasharray="3 3" opacity=".5"/>`;
+    if(i%3===0)s+=`<text x="${X+bw/2}" y="${H-10}" text-anchor="middle">${year.slice(2)}</text>`});
+  el.innerHTML=s+'</svg><div class="tip"></div>';const tip=el.lastChild;
+  const at=e=>Math.max(0,Math.min(YEARS.length-1,Math.floor(((e.clientX-el.getBoundingClientRect().left)*W/el.getBoundingClientRect().width-Lp)/bw)));
+  el.onpointermove=e=>{const i=at(e);showTip(tip,Lp+(i+.5)*bw,W,`${YEARS[i]}\u2013${(+YEARS[i]+1)%100}: ${money(mine[i])}, ceiling ${money(best[i])}`)};
+  el.onpointerleave=()=>tip.style.display='none';
+  el.onclick=e=>{openYear=YEARS[at(e)];draw()};
+}
+function lineChart(el,sets,lo,hi,fmt){
+  const W=Math.max(240,el.clientWidth),H=170,Lp=44,R=10,T=12,B=26;
+  const x=i=>Lp+i/(sets[0].values.length-1)*(W-Lp-R),y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="one gas year">`;
+  for(const v of ticks(lo,hi,3))s+=`<line x1="${Lp}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${Lp-7}" y="${y(v)+4}" text-anchor="end">${fmt(v)}</text>`;
+  S.months.forEach((m,i)=>{if(i%3===0)s+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${m}</text>`});
+  for(const set of sets)s+=`<path d="M${set.values.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join('L')}" fill="none" stroke="${set.colour}" stroke-width="2"${set.dash?' stroke-dasharray="5 4"':''} opacity="${set.fade?.6:1}"/>`;
+  el.innerHTML=s+'</svg>';
+}
+function drawYear(){
+  const y=S.years[openYear],mine=results[openYear][chosen],best=results[openYear][PERFECT];
+  $('yearTitle').textContent=`Gas year ${openYear}\u2013${(+openYear+1)%100}: ${money(mine.total)} from ${chosen}`;
+  lineChart($('price'),[{values:y.prices,colour:'var(--s3)'}],0,Math.max(...y.prices)*1.1,v=>'$'+v.toFixed(0));
+  // paths hold inventory levels as grid indices; show them as a share of capacity
+  const share=path=>path.slice(0,12).map(level=>level*STEP);
+  lineChart($('fillPlot'),[{values:share(best.path),colour:'var(--axis)',dash:true,fade:true},
+    {values:share(mine.path),colour:'var(--s1)'}],0,1,v=>Math.round(v*100)+'%');
+}
+function drawInterval(){
+  const el=$('interval'),W=Math.max(280,el.clientWidth),H=130,Lp=210,R=58,T=16;
+  const rows=[SEASONAL,MODEL,PERFECT].map(n=>({name:n,mean:mean(series(n)),range:interval(n)}));
+  const lo=Math.min(0,...rows.map(r=>r.range[0]))*1.15,hi=Math.max(...rows.map(r=>r.range[1]))*1.15;
+  const x=v=>Lp+(v-lo)/(hi-lo)*(W-Lp-R);
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Confidence intervals">`;
+  s+=`<line x1="${x(0)}" x2="${x(0)}" y1="${T-6}" y2="${H-24}" stroke="var(--axis)"/><text x="${x(0)}" y="${H-8}" text-anchor="middle">$0, cavern shut</text>`;
+  rows.forEach((r,i)=>{const cy=T+i*32+10,solid=r.range[0]>0;
+    s+=`<text x="${Lp-10}" y="${cy+4}" text-anchor="end" fill="var(--ink)">${r.name}</text>`;
+    s+=`<line x1="${x(r.range[0])}" x2="${x(r.range[1])}" y1="${cy}" y2="${cy}" stroke="${solid?'var(--good)':'var(--s2)'}" stroke-width="3" stroke-linecap="round" opacity=".5"/>`;
+    s+=`<circle cx="${x(r.mean)}" cy="${cy}" r="5" fill="${solid?'var(--good)':'var(--s2)'}"/>`;
+    s+=`<text x="${W-R+8}" y="${cy+4}" fill="var(--ink)">${money(r.mean)}</text>`});
+  el.innerHTML=s+'</svg>';
+}
+function draw(){
+  $('fillLabel').textContent=$('fill').value;$('drawLabel').textContent=$('draw').value;
+  $('costLabel').textContent='$'+$('cost').valueAsNumber.toFixed(2);
+  compute();drawMoney();drawYears();drawYear();drawInterval();
+  const gain=mean(series(chosen)),band=interval(chosen),losses=series(chosen).filter(v=>v<0).length;
+  $('verdict').innerHTML=chosen===NOTHING?'<strong>Leaving it shut earns nothing, and loses nothing.</strong> Every other row has to beat this, and the interval below says whether it does.'
+   :band[0]>0?`<strong>${chosen}: ${money(gain)} a year, and the interval clears zero.</strong> It lost money in ${losses} of the ${YEARS.length} years.`
+   :`<strong>${chosen}: ${money(gain)} a year on average, but the interval runs ${money(band[0])} to ${money(band[1])}.</strong> It lost money in ${losses} of the ${YEARS.length} years, so ${YEARS.length} years is not enough to show it beats leaving the cavern shut.`;
+}
+$('fill').value=Math.round(1/S.defaults.injection);$('draw').value=Math.round(1/S.defaults.withdrawal);
+$('cost').value=S.defaults.cost;
+for(const id of ['fill','draw','cost'])$(id).addEventListener('input',draw);
+let t;addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(draw,150)});
+draw();
+</script>
+</body></html>
